@@ -607,7 +607,8 @@ export async function members(userId: UserId) {
       JOIN "user" u ON u.id = CASE WHEN c.user_a = $1 THEN c.user_b ELSE c.user_a END
       JOIN account_security a ON a.user_id = u.id
       WHERE $1 IN (c.user_a, c.user_b)
-        AND EXISTS (SELECT 1 FROM direct_message d WHERE d.conversation_id = c.id)
+        AND (EXISTS (SELECT 1 FROM direct_message d WHERE d.conversation_id = c.id)
+          OR EXISTS (SELECT 1 FROM direct_call k WHERE k.conversation_id=c.id AND k.callee_id=$1 AND k.reason='timeout'))
         AND NOT EXISTS (SELECT 1 FROM member m WHERE m.user_id = u.id)
       ORDER BY u.name, u.id`,
       [userId],

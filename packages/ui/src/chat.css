@@ -3290,3 +3290,22 @@ article:focus-within .reaction-details {
   background: var(--danger-bg);
   color: var(--danger);
 }
+
+.missed-call-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+  color: var(--text);
+}
+.missed-call-entry time,
+.missed-call-entry svg {
+  color: var(--muted);
+}
+.missed-call-entry time {
+  font-size: 12px;
+}
+.missed-call-entry strong {
+  overflow-wrap: anywhere;
+}

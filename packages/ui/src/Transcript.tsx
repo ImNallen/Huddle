@@ -8,12 +8,13 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react'
-import { ArrowUp, Copy, Pencil, Plus, Smile, SmilePlus } from 'lucide-react'
+import { ArrowUp, Copy, Pencil, PhoneMissed, Plus, Smile, SmilePlus } from 'lucide-react'
 import {
   emojiCatalog,
   type Avatar as AvatarValue,
   type Me,
   type MessageContent,
+  type MissedCall,
   type UserId,
 } from '@huddle/contracts'
 import { errorText, type Transport } from './transport'
@@ -45,7 +46,8 @@ type MessageRow = {
   pending: Pending | null
   message: ThreadMessage | null
 }
-type Row = { kind: 'day'; key: string; label: string } | MessageRow
+type CallRow = { kind: 'missed-call'; key: string; at: string; callerName: string }
+type Row = { kind: 'day'; key: string; label: string } | CallRow | MessageRow
 
 type Editor =
   | { kind: 'closed' }
@@ -70,37 +72,58 @@ const layoutOf = (view: HTMLElement) => `${view.scrollHeight}x${view.clientHeigh
 function rows(
   messages: ThreadMessage[],
   pending: Pending[],
+  missedCalls: MissedCall[],
   me: Author,
   now: string,
   day: (at: string) => string,
 ): Row[] {
-  const entries = [
-    ...messages.map((message) => ({
+  const entries: (MessageRow | CallRow)[] = messages.map(
+    (message): MessageRow => ({
+      kind: 'message',
+      continued: false,
       key: message.id,
       author: { id: message.authorId, name: message.authorName, avatar: message.authorAvatar },
       at: message.createdAt,
       content: message.content,
       pending: null,
       message,
-    })),
-    ...pending.map((message) => ({
-      key: message.retryId,
-      author: me,
-      at: now,
-      content: message.content,
-      pending: message,
-      message: null,
-    })),
-  ]
+    }),
+  )
+  if (missedCalls.length) {
+    for (const call of missedCalls)
+      entries.push({
+        kind: 'missed-call',
+        key: `call:${call.id}`,
+        at: call.at,
+        callerName: call.callerName,
+      })
+    entries.sort((a, b) => a.at.localeCompare(b.at))
+  }
+  entries.push(
+    ...pending.map(
+      (message): MessageRow => ({
+        kind: 'message',
+        continued: false,
+        key: message.retryId,
+        author: me,
+        at: now,
+        content: message.content,
+        pending: message,
+        message: null,
+      }),
+    ),
+  )
   return entries.flatMap((entry, index): Row[] => {
     const previous = entries[index - 1]
     const label = day(entry.at)
     const sameDay = previous !== undefined && day(previous.at) === label
     const continued =
       sameDay &&
+      previous.kind === 'message' &&
+      entry.kind === 'message' &&
       previous.author.id === entry.author.id &&
       Date.parse(entry.at) - Date.parse(previous.at) <= groupWindow
-    const message: Row = { kind: 'message', continued, ...entry }
+    const message = entry.kind === 'message' ? { ...entry, continued } : entry
     return sameDay ? [message] : [{ kind: 'day', key: `day:${entry.key}`, label }, message]
   })
 }
@@ -130,6 +153,8 @@ export function Transcript({
   topbar,
   welcome,
   emptyWelcome,
+  missedCalls = [],
+  callBack,
   sync,
   closed,
 }: {
@@ -140,6 +165,8 @@ export function Transcript({
   placeholder?: string
   topbar: ReactNode
   welcome: ReactNode
+  missedCalls?: MissedCall[]
+  callBack?: ReactNode
   emptyWelcome?: ReactNode
   sync: ReturnType<typeof useServer>
   closed?: string
@@ -239,7 +266,8 @@ export function Transcript({
   }
   const messages = sync.messages.filter((message) => threadKey(message.thread) === key)
   const pending = sync.pending.filter((message) => threadKey(message.thread) === key)
-  const isEmpty = sync.historyState === 'ready' && !messages.length && !pending.length
+  const isEmpty =
+    sync.historyState === 'ready' && !messages.length && !pending.length && !missedCalls.length
   const photo = client.photo?.bind(client)
   function keepAtEnd() {
     const view = scroller.current
@@ -247,7 +275,7 @@ export function Transcript({
     if (atEnd.current) view.scrollTop = view.scrollHeight
     measured.current = layoutOf(view)
   }
-  useLayoutEffect(keepAtEnd, [messages.length, pending.length])
+  useLayoutEffect(keepAtEnd, [messages.length, pending.length, missedCalls.length])
   useEffect(() => {
     const view = scroller.current
     if (!view?.firstElementChild) return
@@ -291,6 +319,17 @@ export function Transcript({
       setError(errorText(failure))
     }
   }
+  async function olderCalls() {
+    const oldest = missedCalls[0]
+    if (!oldest) return
+    try {
+      await sync.earlierMissedCalls(oldest)
+      setError('')
+    } catch (failure) {
+      setError(errorText(failure))
+    }
+  }
+  const transcript = rows(messages, pending, missedCalls, me.user, new Date().toISOString(), day)
   return (
     <main className="main">
       {topbar}
@@ -332,6 +371,11 @@ export function Transcript({
               </button>
             </div>
           )}
+          {missedCalls[0]?.hasEarlier && (
+            <button className="button older" onClick={() => void olderCalls()}>
+              Load earlier calls
+            </button>
+          )}
           {messages.length >= 100 && more && (
             <button className="button older" onClick={() => void older()}>
               Load earlier messages
@@ -347,11 +391,20 @@ export function Transcript({
               {error}
             </p>
           )}
-          {rows(messages, pending, me.user, new Date().toISOString(), day).map((row) =>
+          {transcript.map((row) =>
             row.kind === 'day' ? (
               <div className="day-divider" key={row.key}>
                 <span>{row.label}</span>
               </div>
+            ) : row.kind === 'missed-call' ? (
+              <article className="missed-call-entry" key={row.key}>
+                <PhoneMissed size={18} aria-hidden="true" />
+                <strong>Missed call from {row.callerName}</strong>
+                <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>
+                  {clock(row.at)}
+                </time>
+                {callBack}
+              </article>
             ) : (
               <article
                 key={row.key}

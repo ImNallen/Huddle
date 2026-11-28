@@ -4,7 +4,7 @@ import { config } from './config'
 import { replay } from './domain'
 import { db } from './db'
 import { contextAllowed, requireAccess, upgradeHeaders } from './identity'
-import { currentDirectCall, startDirectCalls } from './directCalls'
+import { currentDirectCall, missedCallsAfter, startDirectCalls } from './directCalls'
 import { startVoicePresence } from './voicePresence'
 
 export async function startRealtime() {
@@ -40,7 +40,7 @@ export async function startRealtime() {
   server.once('close', release)
   server.on('connection', (socket, request) => {
     const headers = upgradeHeaders(request.headers)
-    let watch: { after: string } | undefined
+    let watch: { after: string; afterMissedCall?: string } | undefined
     let watcher: UserId | undefined
     let stopWatching: (() => void) | undefined
     let frameReceived = false
@@ -77,21 +77,28 @@ export async function startRealtime() {
           return
         }
         const directCall = await currentDirectCall(user.id)
+        const missedCalls =
+          watch.afterMissedCall === undefined
+            ? []
+            : await missedCallsAfter(user.id, watch.afterMissedCall)
         const { events, scanned } = await replay(user.id, watch.after)
         if (socket.bufferedAmount > 512 * 1024) {
           socket.close(1013, 'Reconnect to catch up.')
           return
         }
         if (socket.readyState === WebSocket.OPEN) {
-          if (sendEmpty || events.length)
+          if (sendEmpty || events.length || missedCalls.length)
             socket.send(
               JSON.stringify({
                 kind: 'events',
                 events,
                 directCall,
+                ...(missedCalls.length && { missedCalls }),
                 ...(presence && { voice: presence.people() }),
               }),
             )
+          const lastMiss = missedCalls.at(-1)
+          if (lastMiss) watch.afterMissedCall = lastMiss.revision
           watch.after = scanned
         }
       } catch {
@@ -108,7 +115,7 @@ export async function startRealtime() {
       frameReceived = true
       try {
         const frame = WatchFrame.parse(JSON.parse(data.toString()))
-        watch = { after: frame.after }
+        watch = frame
         clearTimeout(deadline)
         void pump()
       } catch {
