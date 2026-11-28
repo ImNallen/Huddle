@@ -422,6 +422,8 @@ try {
     async () => !(await service.listRooms()).some((r) => r.name === watchedRoom),
     'access loss closes private media',
   )
+  const reconnected = watch(b)
+  await eventually(() => reconnected.frames.length > 0, 'recipient reconnects before restart test')
   const restarting = await call(a, '/api/direct/calls/start', DirectCall, {
     callId: randomUUID(),
     conversationId: ab.id,
@@ -435,7 +437,7 @@ try {
     .parse(JSON.parse(Buffer.from(restartGrant.token.split('.')[1] ?? '', 'base64url').toString()))
     .video.room
   aw.close()
-  bw.close()
+  reconnected.close()
   cw.close()
   await server.stop()
   await server.start()
