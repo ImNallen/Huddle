@@ -78,7 +78,7 @@ function peerOf(
   const wrote = [direct.latest, ...messages].find((message) => message?.authorId === direct.peerId)
   return wrote
     ? { name: wrote.authorName, avatar: wrote.authorAvatar, former: false }
-    : { name: 'Friend', avatar: null, former: false }
+    : { name: direct.missedCalls.at(-1)?.callerName ?? 'Friend', avatar: null, former: false }
 }
 function watchNarrow(change: () => void) {
   const query = matchMedia(narrowScreen)

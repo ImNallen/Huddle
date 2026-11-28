@@ -13,7 +13,10 @@ import {
   playingSounds,
 } from './voice'
 
-const server = useScratchServer('api')
+const server = useScratchServer('api', {
+  DIRECT_CALL_RING_SECONDS: '8',
+  VOICE_ACCESS_GRACE_SECONDS: '5',
+})
 test.beforeAll(() => runningLivekit())
 test.use({ launchOptions: fakeMicrophoneLaunch, actionTimeout: 10000 })
 const notice = (page: Page) => page.getByRole('region', { name: 'Private call', exact: true })
@@ -117,6 +120,8 @@ test('private calls require acceptance, stay in the consenting windows, carry re
     await expect(notice(alice)).toContainText('Call ended.')
     await expectClosed(alice)
     await expectClosed(bob)
+    await openDirect(otherB, 'callalice')
+    await expect(otherB.getByText('Missed call from callalice', { exact: true })).toHaveCount(0)
     await expect(draft).toHaveValue('Keep this draft')
     await expect(notice(outsider)).toHaveCount(0)
   } finally {
@@ -273,6 +278,51 @@ test('a private call can be declined during a room call or explicitly replace it
     await notice(bob).getByRole('button', { name: 'Hang up', exact: true }).click()
     await expectClosed(alice)
     await expectClosed(bob)
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
+test('an offline recipient finds the missed call on Home and calls back from the empty DM', async ({
+  browser,
+}) => {
+  const a = await browser.newContext()
+  const b = await browser.newContext()
+  try {
+    await Promise.all([watchCalls(a), watchCalls(b)])
+    const caller = await a.newPage()
+    const recipient = await b.newPage()
+    await member(server.admin, caller, 'morgancalls', browserApp)
+    await member(server.admin, recipient, 'frankiereceives', browserApp)
+    await openDirect(caller, 'frankiereceives')
+    await recipient.close()
+    await caller.getByRole('button', { name: 'Call', exact: true }).click()
+    await expect(notice(caller)).toContainText('No answer.', { timeout: 18000 })
+    const reopened = await b.newPage()
+    await reopened.goto(browserApp)
+    const homeRow = reopened
+      .getByRole('main')
+      .getByRole('button', { name: /Missed call from morgancalls/ })
+    await homeRow.click()
+    const entry = reopened.getByRole('article').filter({ hasText: 'Missed call from morgancalls' })
+    await expect(entry).toHaveCount(1)
+    await expect(entry.locator('time')).toHaveAttribute('datetime', /T\d{2}:\d{2}:/)
+    await entry.getByRole('button', { name: 'Call back', exact: true }).click()
+    await notice(caller).getByRole('button', { name: 'Accept', exact: true }).click()
+    await expectHearing(reopened)
+    await expectHearing(caller)
+    await notice(reopened).getByRole('button', { name: 'Hang up', exact: true }).click()
+    await expectClosed(reopened)
+    await expectClosed(caller)
+    await expect(entry).toHaveCount(1)
+    const reply = reopened.getByRole('textbox', { name: 'Message @morgancalls', exact: true })
+    await reply.fill('Thanks for calling.')
+    await reply.press('Enter')
+    await expect(caller.getByText('Thanks for calling.', { exact: true })).toBeVisible()
+    await railTile(reopened, 'Home').click()
+    await expect(reopened.getByRole('main').getByText('You: Thanks for calling.')).toBeVisible()
+    await expect(homeRow).toHaveCount(0)
   } finally {
     await a.close()
     await b.close()

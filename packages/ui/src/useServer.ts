@@ -11,6 +11,7 @@ import {
   ChannelId,
   Cursor,
   DirectMessage,
+  MissedCall,
   EventPage,
   type DirectCall,
   Message,
@@ -99,6 +100,7 @@ export type DirectThread = {
   id: ConversationId
   peerId: UserId
   latest: ThreadMessage | null
+  missedCalls: MissedCall[]
   unread: number
 }
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
@@ -266,6 +268,15 @@ export function useServer(
       historyBefore.current.set(key, first.cursor)
   }
   const flush = useRef<(() => void) | null>(null)
+  const [missedCalls, setMissedCalls] = useState<ReadonlyMap<string, MissedCall>>(new Map())
+  function mergeMissedCalls(calls: MissedCall[]) {
+    if (!calls.length) return
+    setMissedCalls((current) => {
+      const next = new Map(current)
+      for (const call of calls) next.set(call.id, call)
+      return next
+    })
+  }
   const [directCall, setDirectCall] = useState<DirectCall | null>(null)
   const directCallRef = useRef<DirectCall | null>(null)
   function observeDirectCall(next: DirectCall | null) {
@@ -373,6 +384,7 @@ export function useServer(
     snapshotRef.current = null
     setState({ kind: 'loading' })
     setMessages([])
+    setMissedCalls(new Map())
     historyBefore.current.clear()
     updateGroups((current) => ({ ...current, messages: [] }))
     setConnection('Connecting')
@@ -384,6 +396,11 @@ export function useServer(
         ])
         if (stopped) return
         cursor.current = fresh.cursor
+        mergeMissedCalls(fresh.missedCalls ?? [])
+        let afterMissedCall = fresh.missedCalls?.reduce(
+          (highest, call) => (BigInt(call.revision) > BigInt(highest) ? call.revision : highest),
+          '0',
+        )
         updateGroups((current) => snapshotGroups(current, fresh.groups, fresh.cursor, userId))
         merge(fresh.directs.flatMap((direct) => (direct.latest ? [inDirect(direct.latest)] : [])))
         const channelIds = new Set(fresh.channels.map((channel) => channel.id))
@@ -437,11 +454,15 @@ export function useServer(
           }
           socket = new WebSocket(info.websocketUrl)
           socket.onopen = () =>
-            socket?.send(JSON.stringify({ kind: 'watch', after: cursor.current }))
+            socket?.send(JSON.stringify({ kind: 'watch', after: cursor.current, afterMissedCall }))
           socket.onmessage = (event) => {
             try {
               const page = WatchedPage.parse(JSON.parse(String(event.data)))
               if (page.directCall !== undefined) observeDirectCall(page.directCall)
+              if (page.missedCalls?.length) {
+                mergeMissedCalls(page.missedCalls)
+                afterMissedCall = page.missedCalls.at(-1)?.revision
+              }
               let heard = false
               for (const event of page.events) {
                 if (BigInt(event.cursor) <= BigInt(cursor.current)) continue
@@ -692,14 +713,32 @@ export function useServer(
     return () => clearTimeout(timer)
   }, [openKey, latest, visible, covered])
   useEffect(() => () => flush.current?.(), [openKey])
-  const directs = (state.kind === 'ready' ? state.snapshot.directs : [])
+  const conversations = new Map(
+    (state.kind === 'ready' ? state.snapshot.directs : []).map((direct) => [direct.id, direct]),
+  )
+  const callsByConversation = new Map<ConversationId, MissedCall[]>()
+  for (const call of missedCalls.values()) {
+    if (!conversations.has(call.conversationId))
+      conversations.set(call.conversationId, {
+        id: call.conversationId,
+        peerId: call.callerId,
+        latest: null,
+        unread: 0,
+      })
+    const history = callsByConversation.get(call.conversationId)
+    if (history) history.push(call)
+    else callsByConversation.set(call.conversationId, [call])
+  }
+  const directs = [...conversations.values()]
     .map(({ id, peerId, latest: stored }): DirectThread => {
       const key = threadKey({ kind: 'direct', id })
-      const live = newest.get(key)
       return {
         id,
         peerId,
-        latest: latestMessage(stored && inDirect(stored), live ?? null),
+        latest: latestMessage(stored && inDirect(stored), newest.get(key) ?? null),
+        missedCalls: (callsByConversation.get(id) ?? []).sort((a, b) =>
+          BigInt(a.revision) < BigInt(b.revision) ? -1 : 1,
+        ),
         unread: unread.get(key)?.count ?? 0,
       }
     })
@@ -913,6 +952,13 @@ export function useServer(
       }
     },
     directs,
+    earlierMissedCalls: async (oldest: MissedCall) => {
+      const rows = await client.request(
+        `/api/direct/missed-calls?conversationId=${oldest.conversationId}&before=${oldest.revision}`,
+        MissedCall.array(),
+      )
+      if (isActive()) mergeMissedCalls(rows)
+    },
     changes,
     presence,
     directCall,

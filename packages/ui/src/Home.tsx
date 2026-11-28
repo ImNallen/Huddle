@@ -29,6 +29,29 @@ function when(iso: string) {
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
   return date.toDateString() === yesterday.toDateString() ? 'Yesterday' : shortDate(iso)
 }
+function orderInbox<T extends { cursor: string; at: string | undefined; missed: boolean }>(
+  rows: T[],
+) {
+  // Empty groups have a message-stream cursor but no timestamp. Preserve their place
+  // in the message list and merge missed calls by the time they rang out.
+  const chats = rows
+    .filter((row) => !row.missed)
+    .sort((a, b) => Number(BigInt(b.cursor) - BigInt(a.cursor)))
+  const calls = rows
+    .filter((row) => row.missed)
+    .sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+  const ordered: T[] = []
+  let index = 0
+  for (const chat of chats) {
+    let next = calls[index]
+    while (chat.at && next?.at && next.at >= chat.at) {
+      ordered.push(next)
+      next = calls[++index]
+    }
+    ordered.push(chat)
+  }
+  return ordered.concat(calls.slice(index))
+}
 function activityInRoom(room: Room, channels: Channel[], unread: Unread) {
   const inRoom = channels.filter((channel) => channel.roomId === room.id)
   const active = inRoom.flatMap((channel) => {
@@ -82,9 +105,11 @@ export function Home({
   const [firstName = me.user.name] = me.user.name.split(/\s+/)
   const memberCount = members?.length ?? server.memberCount
   const steps = admin ? adminSteps(rooms, channels, memberCount) : memberSteps(rooms, channels)
-  const started = directs.flatMap((direct) =>
-    direct.latest ? [{ ...direct, latest: direct.latest }] : [],
-  )
+  const started = directs.flatMap((direct) => {
+    const miss = direct.missedCalls.at(-1)
+    const missed = miss && (!direct.latest || miss.at >= direct.latest.createdAt) ? miss : null
+    return direct.latest || missed ? [{ ...direct, missed }] : []
+  })
   const activeVoice = presence.flatMap((present) => {
     const channel = channels.find(
       (channel) => channel.id === present.channelId && channel.kind === 'voice',
@@ -105,6 +130,89 @@ export function Home({
       </div>
     </header>
   )
+  const inbox = (
+    <section className="home-directs" aria-labelledby="directs-title">
+      <div className="home-section-heading">
+        <h2 id="directs-title">{groups.length ? 'Messages' : 'Direct messages'}</h2>
+        <button
+          className="header-pill"
+          aria-label="New message"
+          onClick={() => onDialog({ kind: 'direct' })}
+        >
+          <Plus size={16} strokeWidth={1.6} />
+          <span>New message</span>
+        </button>
+      </div>
+      {started.length || groups.length ? (
+        <ul className="feed">
+          {orderInbox([
+            ...groups.map((group) => ({
+              id: group.id,
+              name: group.name,
+              preview:
+                group.latest &&
+                `${group.latest.authorId === me.user.id ? 'You: ' : ''}${plainText(group.latest.content)}`,
+              at: group.latest?.createdAt,
+              missed: false,
+              unread: group.unread,
+              cursor: group.latest?.cursor ?? group.revision,
+              icon: <GroupIcon size={40} />,
+              open: () => onGroup(group.thread),
+              empty: `${group.members.length} people · Start the conversation`,
+            })),
+            ...started.map((direct) => ({
+              id: direct.id,
+              name: direct.peer.name,
+              preview: direct.missed
+                ? `Missed call from ${direct.peer.name}`
+                : direct.latest &&
+                  `${direct.latest.authorId === me.user.id ? 'You: ' : ''}${plainText(direct.latest.content)}`,
+              at: direct.missed?.at ?? direct.latest?.createdAt,
+              missed: !!direct.missed,
+              unread: direct.unread,
+              cursor: direct.latest?.cursor ?? '0',
+              icon: (
+                <Avatar
+                  avatar={direct.peer.avatar}
+                  name={direct.peer.name}
+                  photo={client.photo?.bind(client)}
+                  size={40}
+                />
+              ),
+              open: () => onDirect(direct.id),
+              empty: '',
+            })),
+          ]).map((row) => (
+            <li key={row.id}>
+              <button className={`feed-row ${row.unread ? 'unread' : ''}`} onClick={row.open}>
+                <span className="feed-badge" aria-hidden="true">
+                  {row.icon}
+                </span>
+                <span className="feed-main">
+                  <strong>{row.name}</strong>
+                  <span className="feed-body">{row.preview ?? row.empty}</span>
+                </span>
+                <span className="feed-meta">
+                  {row.at && <time dateTime={row.at}>{when(row.at)}</time>}
+                  {row.unread > 0 && (
+                    <span className="feed-unread">
+                      {row.unread}
+                      <span className="feed-unread-word"> new</span>
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="home-empty">
+          <h3>No messages yet</h3>
+          <p>Start a conversation with anyone on {server.name}.</p>
+        </div>
+      )}
+    </section>
+  )
   if (steps.some((step) => !step.done))
     return (
       <main className="main">
@@ -119,6 +227,7 @@ export function Home({
                 ? 'A few steps and your friends have a place to talk.'
                 : `Welcome, ${firstName}`}
             </p>
+            {started.some((row) => row.missedCalls.length) && inbox}
             <Setup server={server} steps={steps} admin={admin} onDialog={onDialog} />
           </div>
         </div>
@@ -137,90 +246,7 @@ export function Home({
               {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
             </p>
           </div>
-          <section className="home-directs" aria-labelledby="directs-title">
-            <div className="home-section-heading">
-              <h2 id="directs-title">{groups.length ? 'Messages' : 'Direct messages'}</h2>
-              <button
-                className="header-pill"
-                aria-label="New message"
-                onClick={() => onDialog({ kind: 'direct' })}
-              >
-                <Plus size={16} strokeWidth={1.6} />
-                <span>New message</span>
-              </button>
-            </div>
-            {started.length || groups.length ? (
-              <ul className="feed">
-                {[
-                  ...groups.map((group) => ({
-                    id: group.id,
-                    name: group.name,
-                    latest: group.latest,
-                    unread: group.unread,
-                    cursor: group.latest?.cursor ?? group.revision,
-                    icon: <GroupIcon size={40} />,
-                    open: () => onGroup(group.thread),
-                    empty: `${group.members.length} people · Start the conversation`,
-                  })),
-                  ...started.map((direct) => ({
-                    id: direct.id,
-                    name: direct.peer.name,
-                    latest: direct.latest,
-                    unread: direct.unread,
-                    cursor: direct.latest.cursor,
-                    icon: (
-                      <Avatar
-                        avatar={direct.peer.avatar}
-                        name={direct.peer.name}
-                        photo={client.photo?.bind(client)}
-                        size={40}
-                      />
-                    ),
-                    open: () => onDirect(direct.id),
-                    empty: '',
-                  })),
-                ]
-                  .sort((a, b) => (BigInt(a.cursor) > BigInt(b.cursor) ? -1 : 1))
-                  .map((row) => (
-                    <li key={row.id}>
-                      <button
-                        className={`feed-row ${row.unread ? 'unread' : ''}`}
-                        onClick={row.open}
-                      >
-                        <span className="feed-badge" aria-hidden="true">
-                          {row.icon}
-                        </span>
-                        <span className="feed-main">
-                          <strong>{row.name}</strong>
-                          <span className="feed-body">
-                            {row.latest?.authorId === me.user.id && 'You: '}
-                            {row.latest ? plainText(row.latest.content) : row.empty}
-                          </span>
-                        </span>
-                        <span className="feed-meta">
-                          {row.latest && (
-                            <time dateTime={row.latest.createdAt}>
-                              {when(row.latest.createdAt)}
-                            </time>
-                          )}
-                          {row.unread > 0 && (
-                            <span className="feed-unread">
-                              {row.unread}
-                              <span className="feed-unread-word"> new</span>
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            ) : (
-              <div className="home-empty">
-                <h3>No messages yet</h3>
-                <p>Start a conversation with anyone on {server.name}.</p>
-              </div>
-            )}
-          </section>
+          {inbox}
           <section className="home-rooms" aria-labelledby="rooms-title">
             <h2 id="rooms-title">Your rooms</h2>
             <ul>

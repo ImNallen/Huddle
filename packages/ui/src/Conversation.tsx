@@ -143,6 +143,14 @@ export function DirectConversation({
     <Transcript
       {...shared}
       thread={{ kind: 'direct', id: direct.id }}
+      missedCalls={direct.missedCalls}
+      callBack={
+        onCall && (
+          <button className="button small" onClick={onCall} disabled={callDisabled}>
+            {callLabel === 'Leave and call' ? 'Leave and call back' : 'Call back'}
+          </button>
+        )
+      }
       closed={
         direct.peer.former
           ? `${name} is no longer on this server. You can still read your conversation.`

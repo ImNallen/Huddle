@@ -200,7 +200,13 @@ export const ServerEvent = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('member.removed'), cursor: Cursor, userId: UserId }),
 ])
-export const WatchFrame = z.object({ kind: z.literal('watch'), after: Cursor }).strict()
+export const CallRevision = Cursor.refine(
+  (value) => value.length < 19 || value <= '9223372036854775807',
+  'Call revision exceeds the supported range',
+)
+export const WatchFrame = z
+  .object({ kind: z.literal('watch'), after: Cursor, afterMissedCall: CallRevision.optional() })
+  .strict()
 export const VoicePresence = z.array(
   z.object({
     channelId: ChannelId,
@@ -210,6 +216,16 @@ export const VoicePresence = z.array(
 export type VoicePresence = z.infer<typeof VoicePresence>
 export const CallId = z.uuid().brand<'CallId'>()
 export type CallId = z.infer<typeof CallId>
+export const MissedCall = z.object({
+  id: CallId,
+  conversationId: ConversationId,
+  callerId: UserId,
+  callerName: z.string(),
+  at: z.iso.datetime(),
+  hasEarlier: z.boolean(),
+  revision: CallRevision,
+})
+export type MissedCall = z.infer<typeof MissedCall>
 const DirectCallFields = {
   id: CallId,
   conversationId: ConversationId,
@@ -249,6 +265,7 @@ export const EventPage = z.object({
   events: z.array(ServerEvent),
   voice: VoicePresence.optional(),
   directCall: DirectCall.nullable().optional(),
+  missedCalls: MissedCall.array().optional(),
 })
 export const Unread = z.object({
   channelId: ChannelId,
@@ -261,6 +278,7 @@ export const Snapshot = z.object({
   channels: z.array(Channel),
   unread: z.array(Unread),
   directs: z.array(DirectConversation),
+  missedCalls: MissedCall.array().optional(),
   groups: z.array(GroupConversation),
   cursor: Cursor,
   /** Members only, because it carries the host's KLIPY key. Null when GIFs are off. */

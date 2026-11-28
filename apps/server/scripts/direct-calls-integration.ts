@@ -10,6 +10,8 @@ import { z } from 'zod'
 import {
   DirectCall,
   DirectConversation,
+  MissedCall,
+  Snapshot,
   EventPage,
   ServerInfo,
   VoiceGrant,
@@ -87,14 +89,16 @@ async function eventually(check: () => Promise<boolean> | boolean, label: string
   }
   assert.ok(await check(), label)
 }
-function watch(client: Client) {
+function watch(client: Client, afterMissedCall = '0') {
   const socket = new WebSocket(server.websocket, {
     origin: server.origin,
     headers: tailscale(z.string().parse(client.login)),
   })
   sockets.add(socket)
   const frames: z.infer<typeof EventPage>[] = []
-  socket.on('open', () => socket.send(JSON.stringify({ kind: 'watch', after: '0' })))
+  socket.on('open', () =>
+    socket.send(JSON.stringify({ kind: 'watch', after: '0', afterMissedCall })),
+  )
   socket.on('message', (raw) => {
     const json: unknown = JSON.parse(raw.toString())
     LegacyEventPage.parse(json)
@@ -257,6 +261,60 @@ try {
   await eventually(
     () => bw.latest()?.id === joining.id && bw.latest()?.state === 'ended',
     'accepted join timeout',
+  )
+  const misses = (await call(b, '/api/snapshot', Snapshot)).missedCalls
+  assert.ok(misses)
+  assert.deepEqual(
+    misses.map((m) => m.id),
+    [timeout.id],
+  )
+  const firstMiss = misses[0]
+  assert.ok(firstMiss)
+  assert.equal(firstMiss.at, timeout.state === 'ringing' ? timeout.deadline : null)
+  assert.equal(firstMiss.hasEarlier, false)
+  const historyPath = `/api/direct/missed-calls?conversationId=${ab.id}&before=9223372036854775807`
+  assert.deepEqual(await call(b, historyPath, MissedCall.array()), misses)
+  assert.equal(
+    (await b.call(`/api/direct/missed-calls?conversationId=${ab.id}&before=9223372036854775808`))
+      .response.status,
+    400,
+  )
+  assert.deepEqual(await call(a, historyPath, MissedCall.array()), [])
+  assert.equal((await c.call(historyPath)).response.status, 404)
+  assert.deepEqual((await call(c, '/api/snapshot', Snapshot)).missedCalls, [])
+  assert.deepEqual(
+    bw.frames.flatMap((page) => page.missedCalls ?? []).map((m) => m.id),
+    [timeout.id],
+  )
+  assert.ok(cw.frames.every((page) => !JSON.stringify(page).includes(timeout.id)))
+  const secondMiss = await call(a, '/api/direct/calls/start', DirectCall, {
+    callId: randomUUID(),
+    conversationId: ab.id,
+  })
+  await eventually(
+    () => bw.frames.some((page) => page.missedCalls?.some((m) => m.id === secondMiss.id)),
+    'next miss delivered',
+  )
+  const latestMisses = (await call(b, '/api/snapshot', Snapshot)).missedCalls
+  const latestMiss = latestMisses?.[0]
+  assert.ok(latestMiss)
+  assert.equal(latestMisses?.length, 1)
+  assert.equal(latestMiss.id, secondMiss.id)
+  assert.equal(latestMiss.hasEarlier, true)
+  const resumed = watch(b, firstMiss.revision)
+  await eventually(() => resumed.frames.length > 0, 'missed call watch resumed')
+  assert.deepEqual(
+    resumed.frames.flatMap((page) => page.missedCalls ?? []),
+    [latestMiss],
+  )
+  resumed.close()
+  assert.deepEqual(
+    await call(
+      b,
+      `/api/direct/missed-calls?conversationId=${ab.id}&before=${latestMiss.revision}`,
+      MissedCall.array(),
+    ),
+    misses,
   )
   const race = await call(a, '/api/direct/calls/start', DirectCall, {
     callId: randomUUID(),

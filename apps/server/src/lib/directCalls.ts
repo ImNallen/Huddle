@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import {
   DirectCall,
   VoiceGrant,
+  MissedCall,
   CallId,
   type ConversationId,
   type UserId,
@@ -65,6 +66,47 @@ async function locked<T>(operation: (sql: PoolClient) => Promise<T>) {
     return operation(sql)
   })
 }
+const missedColumns = `c.id, c.conversation_id AS "conversationId", c.caller_id AS "callerId",
+  u.name AS "callerName", c.revision::text AS revision,
+  EXISTS (SELECT 1 FROM direct_call prior WHERE prior.callee_id=c.callee_id
+    AND prior.conversation_id=c.conversation_id AND prior.reason='timeout'
+    AND prior.revision<c.revision) AS "hasEarlier",
+  to_char(c.deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at`
+const missedRows = `FROM direct_call c JOIN "user" u ON u.id=c.caller_id
+  WHERE c.callee_id=$1 AND c.reason='timeout'`
+
+export async function latestMissedCalls(userId: UserId) {
+  const result = await db.query(
+    `SELECT DISTINCT ON (c.conversation_id) ${missedColumns}
+    ${missedRows} ORDER BY c.conversation_id, c.revision DESC`,
+    [userId],
+  )
+  return MissedCall.array().parse(result.rows)
+}
+
+export async function missedCallsAfter(userId: UserId, after: string) {
+  const result = await db.query(
+    `SELECT ${missedColumns} ${missedRows}
+    AND c.revision > $2 ORDER BY c.revision LIMIT 100`,
+    [userId, after],
+  )
+  return MissedCall.array().parse(result.rows)
+}
+
+export async function earlierMissedCalls(
+  userId: UserId,
+  conversationId: ConversationId,
+  before: string,
+) {
+  await requireConversation(db, conversationId, userId)
+  const result = await db.query(
+    `SELECT ${missedColumns} ${missedRows}
+    AND c.conversation_id=$2 AND c.revision < $3 ORDER BY c.revision DESC LIMIT 50`,
+    [userId, conversationId, before],
+  )
+  return MissedCall.array().parse(result.rows)
+}
+
 export async function currentDirectCall(userId: UserId) {
   const found = await db.query(
     `${rows} WHERE $1 IN(c.caller_id,c.callee_id) ORDER BY c.revision DESC LIMIT 1`,
@@ -205,7 +247,10 @@ export async function startDirectCalls() {
     const present: DirectCall[] = []
     for (const call of active) {
       let lost = false
-      for (const id of [call.callerId, call.calleeId]) {
+      // A ringing recipient may be offline. Watch access is required when they accept.
+      const requiredWatchers =
+        call.state === 'ringing' ? [call.callerId] : [call.callerId, call.calleeId]
+      for (const id of requiredWatchers) {
         if (watchers.has(id)) watchingLost.delete(id)
         else if (!watchingLost.has(id)) watchingLost.set(id, now)
         const since = watchingLost.get(id)
@@ -216,7 +261,8 @@ export async function startDirectCalls() {
       else present.push(call)
     }
     for (const id of watchingLost.keys())
-      if (!active.some((c) => c.callerId === id || c.calleeId === id)) watchingLost.delete(id)
+      if (!active.some((c) => c.callerId === id || (c.state === 'accepted' && c.calleeId === id)))
+        watchingLost.delete(id)
 
     const rooms = await service.listRooms()
     const names = new Set(rooms.map(({ name }) => name))

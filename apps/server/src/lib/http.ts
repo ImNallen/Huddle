@@ -13,6 +13,7 @@ import {
   MarkGroupRead,
   ChannelId,
   ConversationId,
+  CallRevision,
   CreateChannel,
   CreateRoom,
   Cursor,
@@ -101,7 +102,17 @@ export async function applicationRequest(request: Request): Promise<Response> {
       return withHeaders(await accountRequest(request, member))
     let result: unknown
     if (request.method === 'GET') {
-      if (path === '/api/snapshot') result = await domain.snapshot(userId)
+      if (path === '/api/snapshot') {
+        result = {
+          ...(await domain.snapshot(userId)),
+          missedCalls: await calls.latestMissedCalls(userId),
+        }
+      } else if (path === '/api/direct/missed-calls')
+        result = await calls.earlierMissedCalls(
+          userId,
+          ConversationId.parse(url.searchParams.get('conversationId')),
+          CallRevision.parse(url.searchParams.get('before')),
+        )
       else if (path === '/api/members') result = await domain.members(userId)
       else if (path === '/api/invite') result = await serverInvite(userId)
       else if (path === '/api/blocked') result = await domain.blocked(userId)
