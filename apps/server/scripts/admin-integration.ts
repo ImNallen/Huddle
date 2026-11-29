@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { RoomServiceClient } from 'livekit-server-sdk'
 import pg from 'pg'
@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { WebSocket } from 'ws'
 import { z } from 'zod'
 import {
+  AccessError,
   AccessStage,
   Blocked,
   Channel,
@@ -20,8 +21,10 @@ import {
   Message,
   Room,
   ServerInfo,
+  ServerInvite,
   Snapshot,
   VoiceGrant,
+  parseInvite,
   type ServerEvent,
 } from '@huddle/contracts'
 import {
@@ -927,6 +930,70 @@ try {
   pass(
     'unblocking lets the person rejoin as the same account with their direct messages but not their groups',
   )
+
+  const joinAs = async (login: string, joinCode: string) => {
+    const { response, value } = await new Client(server.origin, login).call('/api/access', {
+      kind: 'account.join',
+      code: joinCode,
+      name: 'Stranger',
+    })
+    return { status: response.status, value }
+  }
+  const accountFor = async (login: string) =>
+    (
+      await sql.query(
+        'SELECT 1 FROM "user" u LEFT JOIN member m ON m.user_id = u.id WHERE u.tailscale_login = $1',
+        [login],
+      )
+    ).rowCount
+  const refusal = await joinAs('admin-guess@huddle.test', randomBytes(32).toString('base64url'))
+  assert.equal(refusal.status, 400)
+  assert.deepEqual(AccessError.parse(refusal.value), { error: 'invalid' })
+  const u = new Client(server.origin, 'admin-uma@huddle.test')
+  const uma = await joinFriend(u, invite, 'Uma')
+  await call(a, '/api/members/remove', done, { userId: uma.id })
+  assert.equal(await status(b, '/api/invite/reset', {}), 403, 'a member cannot reset the invite')
+  assert.equal(await inviteCode(a), invite, 'a refused reset keeps the code')
+  assert.equal(await status(a, '/api/invite/reset', { code: 'x'.repeat(32) }), 400)
+  assert.equal(await inviteCode(a), invite, 'a malformed reset keeps the code')
+  const resetAt = await head(a)
+  const reset = await call(a, '/api/invite/reset', ServerInvite, {})
+  const renewed = parseInvite(reset.invite).code
+  assert.notEqual(renewed, invite, 'a reset issues a new code')
+  assert.deepEqual(await call(a, '/api/invite', ServerInvite), reset)
+  assert.equal(await head(a), resetAt, 'a reset emits no event')
+  assert.deepEqual(
+    await joinAs('admin-uma-again@huddle.test', invite),
+    refusal,
+    "a removed person's second login cannot join with the old invite",
+  )
+  assert.equal(await accountFor('admin-uma-again@huddle.test'), 0)
+  assert.deepEqual(await joinAs('admin-stale@huddle.test', invite), refusal)
+  assert.equal(await accountFor('admin-stale@huddle.test'), 0, 'the old code creates no account')
+  await joinFriend(new Client(server.origin, 'admin-neve@huddle.test'), renewed, 'Neve')
+  for (const member of [a, b, c, s]) await call(member, '/api/snapshot', Snapshot)
+  pass('resetting the invite retires the old code, keeps every member, and admits with the new one')
+
+  const latch = new pg.Client({ connectionString: database.url })
+  await latch.connect()
+  await latch.query('BEGIN')
+  await latch.query('SELECT singleton FROM server FOR UPDATE')
+  const racedReset = a.call('/api/invite/reset', {})
+  await delay(200)
+  const racedJoin = joinAs('admin-racer@huddle.test', renewed)
+  await delay(300)
+  await latch.query('COMMIT')
+  await latch.end()
+  const latest = await racedReset
+  assert.equal(latest.response.status, 200)
+  assert.deepEqual(
+    await racedJoin,
+    refusal,
+    'a join that arrived before a reset committed checks the new code',
+  )
+  assert.equal(await accountFor('admin-racer@huddle.test'), 0)
+  assert.deepEqual(await call(a, '/api/invite', ServerInvite), ServerInvite.parse(latest.value))
+  pass('a join queued behind a reset under a held lock is refused and leaves no row')
 } catch (error) {
   process.stderr.write(server.logs())
   throw error

@@ -437,6 +437,7 @@ export const AccessError = z.object({
 })
 export const Account = z.object({ user: PublicUser, login: TailscaleLogin })
 export const ServerInvite = z.object({ invite: z.string().min(1).max(2048) })
+export const ResetInvite = z.object({}).strict()
 export const PhotoUpload = z.object({ uploadId: z.uuid() })
 export type TailscaleLogin = z.infer<typeof TailscaleLogin>
 export type NoIdentityReason = z.infer<typeof NoIdentityReason>
