@@ -156,6 +156,9 @@ test('quiet dialogs and states retain drafts, recover and work in both themes', 
   )
   await resetting.getByRole('button', { name: 'Reset link', exact: true }).click()
   await expect(resetting.getByRole('button', { name: 'Resetting…' })).toBeDisabled()
+  await expect(resetting.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(resetting.getByRole('button', { name: 'Resetting…' })).toBeDisabled()
   await both(page, 'state-resetting-invite')
   releaseReset()
   await expect(dialog.getByRole('status')).toHaveText(

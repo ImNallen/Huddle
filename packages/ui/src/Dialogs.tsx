@@ -630,7 +630,9 @@ export function InviteDialog({
     if (stage.after === 'cancel') resetButton.current?.focus()
   }, [stage])
   function back() {
-    setStage({ kind: 'link', after: 'cancel' })
+    setStage((current) =>
+      current.kind === 'confirm' && current.busy ? current : { kind: 'link', after: 'cancel' },
+    )
   }
   async function reset(event: FormEvent) {
     event.preventDefault()
@@ -640,10 +642,7 @@ export function InviteDialog({
       setInvite(value.invite)
       setStage({ kind: 'link', after: 'reset' })
     } catch (failure) {
-      const error = errorText(failure)
-      setStage((current) =>
-        current.kind === 'confirm' ? { ...current, busy: false, error } : current,
-      )
+      setStage({ kind: 'confirm', busy: false, error: errorText(failure) })
     }
   }
   if (stage.kind === 'confirm')
@@ -662,7 +661,13 @@ export function InviteDialog({
             </p>
           )}
           <div className="modal-actions">
-            <button type="button" className="button text" onClick={back} autoFocus>
+            <button
+              type="button"
+              className="button text"
+              onClick={back}
+              disabled={stage.busy}
+              autoFocus
+            >
               Cancel
             </button>
             <button className="button danger" disabled={stage.busy}>
