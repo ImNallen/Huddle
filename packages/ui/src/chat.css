@@ -4,9 +4,9 @@
     sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
   --access-field: linear-gradient(160deg, var(--access-field-from), var(--access-field-to));
-  --shadow-menu: 0 8px 24px light-dark(rgb(24 24 27 / 0.16), rgb(0 0 0 / 0.4));
-  --shadow-modal: 0 16px 48px light-dark(rgb(24 24 27 / 0.24), rgb(0 0 0 / 0.5));
-  --shadow-card: 0 4px 16px light-dark(rgb(24 24 27 / 0.2), rgb(0 0 0 / 0.35));
+  --shadow-menu: 0 8px 24px light-dark(rgb(24 24 24 / 0.16), rgb(0 0 0 / 0.4));
+  --shadow-modal: 0 16px 48px light-dark(rgb(24 24 24 / 0.24), rgb(0 0 0 / 0.5));
+  --shadow-card: 0 4px 16px light-dark(rgb(24 24 24 / 0.2), rgb(0 0 0 / 0.35));
   --shadow-bar:
     0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.4)),
     0 1px 3px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.3));
@@ -27,33 +27,33 @@
 }
 :root,
 [data-palette='huddle'] {
-  --chrome: light-dark(#efefee, #131313);
-  --sidebar: light-dark(#f5f5f4, #1b1b1b);
+  --chrome: light-dark(#efefef, #131313);
+  --sidebar: light-dark(#f5f5f5, #1b1b1b);
   --bg: light-dark(#fcfcfc, #161616);
-  --panel: light-dark(#f2f2f1, #232323);
-  --rail-tile: light-dark(#e7e7e5, #232323);
+  --panel: light-dark(#f2f2f2, #232323);
+  --rail-tile: light-dark(#e6e6e6, #232323);
   --raised: light-dark(#ffffff, #232323);
   --card: light-dark(#ffffff, #1b1b1b);
-  --input: light-dark(#f2f2f1, #232323);
-  --secondary: light-dark(#e7e7e5, #303030);
-  --secondary-hover: light-dark(#dededb, #383838);
-  --tile: light-dark(#e7e7e5, #303030);
-  --hover: light-dark(rgb(24 24 27 / 0.05), rgb(255 255 255 / 0.05));
-  --selected: light-dark(#e7e7e5, #303030);
-  --message-hover: light-dark(rgb(24 24 27 / 0.03), rgb(255 255 255 / 0.03));
-  --line: light-dark(#e4e4e2, #303030);
-  --line-strong: light-dark(rgb(24 24 27 / 0.18), rgb(255 255 255 / 0.12));
+  --input: light-dark(#f2f2f2, #232323);
+  --secondary: light-dark(#e6e6e6, #303030);
+  --secondary-hover: light-dark(#dddddd, #383838);
+  --tile: light-dark(#e6e6e6, #303030);
+  --hover: light-dark(rgb(24 24 24 / 0.05), rgb(255 255 255 / 0.05));
+  --selected: light-dark(#e6e6e6, #303030);
+  --message-hover: light-dark(rgb(24 24 24 / 0.03), rgb(255 255 255 / 0.03));
+  --line: light-dark(#e4e4e4, #303030);
+  --line-strong: light-dark(rgb(24 24 24 / 0.18), rgb(255 255 255 / 0.12));
   --text: light-dark(#252525, #ececec);
   --strong: light-dark(#252525, #ececec);
-  --muted: light-dark(#656562, #a2a29f);
-  --faint: light-dark(#656562, #a2a29f);
-  --placeholder: light-dark(#656562, #a2a29f);
+  --muted: light-dark(#646464, #a1a1a1);
+  --faint: light-dark(#646464, #a1a1a1);
+  --placeholder: light-dark(#646464, #a1a1a1);
   --accent: light-dark(#242424, #eaeaea);
   --accent-hover: light-dark(#383838, #d7d7d7);
   --focus: light-dark(#242424, #eaeaea);
   --link: light-dark(#242424, #eaeaea);
   --on-accent: light-dark(#ffffff, #171717);
-  --mention-bg: light-dark(#e9e9e7, #303030);
+  --mention-bg: light-dark(#e8e8e8, #303030);
   --mention: light-dark(#252525, #ececec);
   --green: light-dark(#41644e, #a1b8a8);
   --amber: light-dark(#a34300, #ffb900);
@@ -63,8 +63,8 @@
   --access-field-from: light-dark(#272727, #c9c9c9);
   --access-field-to: light-dark(#424242, #eaeaea);
   --access-card: light-dark(#ffffff, #232323);
-  --access-input: light-dark(#f2f2f1, #303030);
-  --scroll-thumb: light-dark(rgb(24 24 27 / 0.22), rgb(255 255 255 / 0.16));
+  --access-input: light-dark(#f2f2f2, #303030);
+  --scroll-thumb: light-dark(rgb(24 24 24 / 0.22), rgb(255 255 255 / 0.16));
 }
 * {
   box-sizing: border-box;
