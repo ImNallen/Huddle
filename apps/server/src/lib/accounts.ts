@@ -45,14 +45,14 @@ export async function setupAccount(
 }
 
 export async function joinAccount(login: TailscaleLogin, input: { code: string; name: string }) {
-  const row = await db.query('SELECT code FROM join_code')
-  const stored = z.string().optional().parse(row.rows[0]?.code)
-  const same =
-    stored !== undefined &&
-    timingSafeEqual(Buffer.from(digest(stored)), Buffer.from(digest(input.code)))
-  if (!same) throw new AccessFailure('invalid')
   await transaction(async (sql) => {
     await lockServer(sql)
+    const row = await sql.query('SELECT code FROM join_code')
+    const stored = z.string().optional().parse(row.rows[0]?.code)
+    const same =
+      stored !== undefined &&
+      timingSafeEqual(Buffer.from(digest(stored)), Buffer.from(digest(input.code)))
+    if (!same) throw new AccessFailure('invalid')
     await insertAccountUnlessLoginTaken(sql, login, input.name)
     await sql.query(
       `INSERT INTO member(user_id, role) SELECT u.id, 'member' FROM "user" u
@@ -126,13 +126,25 @@ export async function moveLogin(target: string, login: TailscaleLogin): Promise<
   })
 }
 
+function invite(code: unknown) {
+  return ServerInvite.parse({
+    invite: formatInvite({ origin: config.SERVER_URL, code: z.string().parse(code) }),
+  })
+}
+
 export async function serverInvite(actor: UserId) {
   await requireMember(db, actor, 'admin')
   const row = await db.query('SELECT code FROM join_code')
-  return ServerInvite.parse({
-    invite: formatInvite({
-      origin: config.SERVER_URL,
-      code: z.string().parse(row.rows[0]?.code),
-    }),
+  return invite(row.rows[0]?.code)
+}
+
+export async function resetInvite(actor: UserId) {
+  return transaction(async (sql) => {
+    await lockServer(sql)
+    await requireMember(sql, actor, 'admin')
+    const row = await sql.query('UPDATE join_code SET code = $1 RETURNING code', [
+      randomBytes(32).toString('base64url'),
+    ])
+    return invite(row.rows[0]?.code)
   })
 }

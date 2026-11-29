@@ -138,6 +138,38 @@ test('quiet dialogs and states retain drafts, recover and work in both themes', 
   expect(parseInvite(copied).origin).toBe(serverURL)
   await expect(dialog).not.toContainText('#join=')
   await both(page, 'state-invite-copied')
+  await dialog.getByRole('button', { name: 'Reset link…', exact: true }).click()
+  const resetting = page.getByRole('dialog', { name: 'Reset invite link?', exact: true })
+  await expect(resetting.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await both(page, 'dialog-reset-invite')
+  let releaseReset = () => {}
+  const resetGate = new Promise<void>((resolve) => {
+    releaseReset = resolve
+  })
+  await page.route(
+    '**/api/invite/reset',
+    async (route) => {
+      await resetGate
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await resetting.getByRole('button', { name: 'Reset link', exact: true }).click()
+  await expect(resetting.getByRole('button', { name: 'Resetting…' })).toBeDisabled()
+  await expect(resetting.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(resetting.getByRole('button', { name: 'Resetting…' })).toBeDisabled()
+  await both(page, 'state-resetting-invite')
+  releaseReset()
+  await expect(dialog.getByRole('status')).toHaveText(
+    'This is a new link. The old one no longer works.',
+  )
+  await expect(dialog.getByRole('button', { name: 'Copy invite', exact: true })).toBeFocused()
+  await both(page, 'state-invite-reset')
+  await dialog.getByRole('button', { name: 'Copy invite', exact: true }).click()
+  const renewed = await page.evaluate(() => sessionStorage.getItem('copied-invite'))
+  if (!renewed || parseInvite(renewed).code === parseInvite(copied).code)
+    throw new Error('The reset invite was not new.')
   await dialog.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(composer).toHaveValue('Keep this draft while a dialog is open')
 

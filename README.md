@@ -60,7 +60,7 @@ Friends do the same through you. Each friend sends you the login their Huddle pa
 ## Known limits
 
 - There is no sign-out. Anyone using a device signed in to Tailscale as you is you in Huddle. To leave, disconnect Tailscale on that device.
-- Removing a member blocks their Tailscale login, but every invite uses the same join code, and you cannot change that code yet. Someone with a second login and the invite can join again as a new person, so also remove their access in Tailscale.
+- Removing a member blocks their Tailscale login, but not a second login of theirs. With the invite, that login can join again as a new person. After removing someone, open **Share invite** and select **Reset link…** so the old link stops working, and also remove their access in Tailscale.
 - Deleting a room or channel removes its messages from the database. Backups, and disk space PostgreSQL has not reused yet, can still hold them.
 - Any process on the server machine can claim to be any member, so run nothing else on that machine.
 

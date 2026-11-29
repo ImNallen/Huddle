@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
+import { tailscale } from '../apps/server/scripts/harness'
 import {
   Channel,
   Room,
@@ -329,5 +330,70 @@ test('a removed friend sees why, stays out, and comes back with their history on
     await expect(page.getByRole('textbox', { name: 'Message @Noor', exact: true })).toBeVisible()
   } finally {
     await friendContext.close()
+  }
+})
+
+test('resetting the invite link stops the old link and the new one joins', async ({
+  page,
+  browser,
+}) => {
+  const { name: serverName } = ServerInfo.parse((await server.admin.call('/api/info')).value)
+  const old = parseInvite(
+    ServerInvite.parse((await server.admin.call('/api/invite')).value).invite,
+  ).code
+  await openAdmin(page)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          sessionStorage.setItem('copied-invite', value)
+        },
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Share invite', exact: true }).first().click()
+  const share = page.getByRole('dialog', { name: 'Share invite', exact: true })
+  await share.getByRole('button', { name: 'Reset link…', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'Reset invite link?', exact: true })
+  await expect(confirm).toContainText('People who already joined stay.')
+  await page.keyboard.press('Escape')
+  await expect(share.getByRole('button', { name: 'Reset link…', exact: true })).toBeFocused()
+  await share.getByRole('button', { name: 'Reset link…', exact: true }).click()
+  await page.route('**/api/invite/reset', (route) => route.abort(), { times: 1 })
+  await confirm.getByRole('button', { name: 'Reset link', exact: true }).click()
+  await expect(confirm.getByRole('alert')).not.toBeEmpty()
+  expect(
+    parseInvite(ServerInvite.parse((await server.admin.call('/api/invite')).value).invite).code,
+  ).toBe(old)
+  await confirm.getByRole('button', { name: 'Reset link', exact: true }).click()
+  await expect(share.getByRole('status')).toHaveText(
+    'This is a new link. The old one no longer works.',
+  )
+  await share.getByRole('button', { name: 'Copy invite', exact: true }).click()
+  await expect(share.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+  const copied = await page.evaluate(() => sessionStorage.getItem('copied-invite'))
+  if (!copied) throw new Error('The new invite was not copied.')
+  const fresh = parseInvite(copied)
+  expect(fresh.origin).toBe(serverURL)
+  expect(fresh.code).not.toBe(old)
+  await share.getByRole('button', { name: 'Done', exact: true }).click()
+
+  const visitorContext = await browser.newContext({ extraHTTPHeaders: tailscale(loginOf('Wren')) })
+  try {
+    const visitor = await visitorContext.newPage()
+    await visitor.goto(`${serverURL}/#join=${old}`)
+    await expect(visitor.getByRole('heading', { name: `Join ${serverName}` })).toBeVisible()
+    await visitor.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(visitor.getByRole('alert')).toHaveText(
+      "This invite doesn't work. Ask your host for a new invite link.",
+    )
+    await visitor.goto(copied)
+    await expect(visitor).toHaveURL(browserApp)
+    await visitor.getByRole('button', { name: 'Create account', exact: true }).click()
+    await skipProfile(visitor)
+    await expectHome(visitor)
+  } finally {
+    await visitorContext.close()
   }
 })

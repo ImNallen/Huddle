@@ -2863,6 +2863,11 @@ button.member-row:hover {
   margin-top: 4px;
   color: var(--muted);
 }
+.invite-status {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .invite-dialog .modal-actions {
   margin-top: 20px;
 }

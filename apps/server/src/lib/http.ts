@@ -23,6 +23,7 @@ import {
   RenameRoom,
   RenameServer,
   RemoveMember,
+  ResetInvite,
   UnblockMember,
   JoinVoice,
   StartDirectCall,
@@ -43,7 +44,7 @@ import { accessRequest } from './access'
 import { accountRequest } from './access-account'
 import { AccessFailure } from './access-store'
 import { serverName, setupRequired } from './admission'
-import { serverInvite } from './accounts'
+import { resetInvite, serverInvite } from './accounts'
 import { contextAllowed, requireAccess } from './identity'
 
 export async function applicationRequest(request: Request): Promise<Response> {
@@ -160,6 +161,9 @@ export async function applicationRequest(request: Request): Promise<Response> {
       } else if (path === '/api/channels/delete') {
         await domain.deleteChannel(userId, DeleteChannel.parse(body))
         result = {}
+      } else if (path === '/api/invite/reset') {
+        ResetInvite.parse(body)
+        result = await resetInvite(userId)
       } else if (path === '/api/members/remove') {
         await domain.removeMember(userId, RemoveMember.parse(body))
         result = {}

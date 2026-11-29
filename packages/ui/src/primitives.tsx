@@ -31,12 +31,14 @@ export function Overlay({
   className,
   labelledBy,
   onClose,
+  onEscape,
   dismissOnBackdrop = true,
   children,
 }: {
   className: string
   labelledBy: string
   onClose: () => void
+  onEscape?: () => void
   dismissOnBackdrop?: boolean
   children: ReactNode
 }) {
@@ -54,7 +56,12 @@ export function Overlay({
       aria-labelledby={labelledBy}
       onCancel={(event) => {
         // A file input's cancel event bubbles here when someone dismisses the file picker.
-        if (event.target === event.currentTarget) onClose()
+        if (event.target !== event.currentTarget) return
+        // Chrome stops letting a page cancel Escape after repeated presses without other input.
+        if (onEscape && event.cancelable) {
+          event.preventDefault()
+          onEscape()
+        } else onClose()
       }}
       onPointerDown={(event) => {
         pressedBackdrop.current = outside(event)
