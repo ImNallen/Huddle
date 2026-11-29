@@ -63,7 +63,7 @@ The block belongs to the account, not to the login text. `account:link` lists an
 
 Huddle has no sign-out. Anyone using a device signed in to Tailscale as you is you in Huddle, including every other process and OS user on that device. To leave, disconnect Tailscale on the device.
 
-The join code cannot be rotated. Removing someone blocks their account, but a second Tailscale login of theirs is a new person to Huddle and can join with the same invite. To cut someone off completely, also remove their access in the Tailscale share or ACL. New connections fail as soon as Tailscale stops letting the person reach the machine. An open socket closes when it reaches its age limit, within about five and a half minutes. The person keeps their account, and it works again if you give them access back.
+Removing someone blocks their account, but a second Tailscale login of theirs is a new person to Huddle and can join with any invite they still hold. To stop that, an admin opens **Share invite** and selects **Reset link…**. The old link stops working at once, even for a join already on its way, and everyone who already joined stays. Send the new link to anyone you still want to invite. To cut someone off completely, also remove their access in the Tailscale share or ACL. New connections fail as soon as Tailscale stops letting the person reach the machine. An open socket closes when it reaches its age limit, within about five and a half minutes. The person keeps their account, and it works again if you give them access back.
 
 Whoever runs the host can read every message in the database and can bind any account to any login with `account:link`. Admins without a shell cannot do either.
 

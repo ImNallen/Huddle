@@ -27,6 +27,7 @@ export function Modal({
   icon,
   className,
   onClose,
+  onEscape,
   children,
 }: {
   title: string
@@ -34,6 +35,7 @@ export function Modal({
   icon?: ReactNode
   className?: string
   onClose: () => void
+  onEscape?: () => void
   children: ReactNode
 }) {
   return (
@@ -41,6 +43,7 @@ export function Modal({
       className={className ? `modal ${className}` : 'modal'}
       labelledBy="modal-title"
       onClose={onClose}
+      onEscape={onEscape}
     >
       <button className="icon-button modal-close" aria-label="Close dialog" onClick={onClose}>
         <X size={18} />
@@ -590,6 +593,9 @@ export function NewMessageDialog({
     </Overlay>
   )
 }
+type InviteStage =
+  | { kind: 'link'; after: 'open' | 'cancel' | 'reset' }
+  | { kind: 'confirm'; busy: boolean; error: string }
 export function InviteDialog({
   client,
   serverName,
@@ -601,6 +607,9 @@ export function InviteDialog({
 }) {
   const [invite, setInvite] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [stage, setStage] = useState<InviteStage>({ kind: 'link', after: 'open' })
+  const resetButton = useRef<HTMLButtonElement>(null)
+  const link = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     let cancelled = false
     client.request('/api/invite', ServerInvite).then(
@@ -615,6 +624,54 @@ export function InviteDialog({
       cancelled = true
     }
   }, [client])
+  useEffect(() => {
+    if (stage.kind !== 'link') return
+    if (stage.after === 'reset') link.current?.querySelector('button')?.focus()
+    if (stage.after === 'cancel') resetButton.current?.focus()
+  }, [stage])
+  function back() {
+    setStage({ kind: 'link', after: 'cancel' })
+  }
+  async function reset(event: FormEvent) {
+    event.preventDefault()
+    setStage({ kind: 'confirm', busy: true, error: '' })
+    try {
+      const value = await client.request('/api/invite/reset', ServerInvite, {})
+      setInvite(value.invite)
+      setStage({ kind: 'link', after: 'reset' })
+    } catch (failure) {
+      const error = errorText(failure)
+      setStage((current) =>
+        current.kind === 'confirm' ? { ...current, busy: false, error } : current,
+      )
+    }
+  }
+  if (stage.kind === 'confirm')
+    return (
+      <Modal
+        className="invite-dialog"
+        title="Reset invite link?"
+        description="The current link stops working right away, for anyone you sent it to. People who already joined stay."
+        onClose={onClose}
+        onEscape={back}
+      >
+        <form onSubmit={reset}>
+          {stage.error && (
+            <p className="form-error" role="alert">
+              {stage.error}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="button text" onClick={back} autoFocus>
+              Cancel
+            </button>
+            <button className="button danger" disabled={stage.busy}>
+              {stage.busy ? 'Resetting…' : 'Reset link'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    )
   return (
     <Modal
       className="invite-dialog"
@@ -634,9 +691,14 @@ export function InviteDialog({
         </p>
       )}
       {invite && (
-        <p className="invite-sent">
+        <p className="invite-sent" ref={link}>
           <span>{hostOf(parseInvite(invite).origin)}</span>
-          <CopyButton value={invite} label="Copy invite" />
+          <CopyButton key={invite} value={invite} label="Copy invite" />
+        </p>
+      )}
+      {stage.after === 'reset' && (
+        <p className="invite-status" role="status">
+          This is a new link. The old one no longer works.
         </p>
       )}
       {!invite && !problem && (
@@ -646,6 +708,16 @@ export function InviteDialog({
         </div>
       )}
       <div className="modal-actions">
+        {invite && (
+          <button
+            type="button"
+            className="button text"
+            ref={resetButton}
+            onClick={() => setStage({ kind: 'confirm', busy: false, error: '' })}
+          >
+            Reset link…
+          </button>
+        )}
         <button type="button" className="button primary" onClick={onClose}>
           Done
         </button>
