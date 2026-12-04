@@ -275,7 +275,11 @@ export function useNotifications({
       for (const handle of activeAlerts.current.values()) handle.close()
       activeAlerts.current.clear()
       if (typeof document !== 'undefined') document.title = 'Huddle'
-      void hostRef.current.setBadge?.(0)
+      try {
+        void Promise.resolve(hostRef.current.setBadge?.(0)).catch(() => {})
+      } catch {
+        // Never break teardown if the host bridge is unavailable.
+      }
     }
   }, [])
 
@@ -283,7 +287,11 @@ export function useNotifications({
   const badge = badgeSummary(serverName, unread, settings, Boolean(incomingCall))
   useEffect(() => {
     if (typeof document !== 'undefined') document.title = badge.title
-    void hostRef.current.setBadge?.(badge.count)
+    try {
+      void Promise.resolve(hostRef.current.setBadge?.(badge.count)).catch(() => {})
+    } catch {
+      // Keep rendering even if badge updates fail in a restricted shell.
+    }
   }, [badge.title, badge.count])
 
   const handleAlerts = useCallback((batch: IncomingAlert[]) => {

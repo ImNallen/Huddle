@@ -38,8 +38,17 @@ export function createDesktopNotificationHost(): NotificationHost {
     return listening
   }
 
+  function currentWindow() {
+    try {
+      return getCurrentWindow()
+    } catch {
+      return null
+    }
+  }
+
   async function focusWindow() {
-    const win = getCurrentWindow()
+    const win = currentWindow()
+    if (!win) return
     await win.unminimize().catch(() => {})
     await win.setFocus().catch(() => {})
   }
@@ -99,13 +108,15 @@ export function createDesktopNotificationHost(): NotificationHost {
       }
     },
     setBadge(count) {
-      void getCurrentWindow()
-        .setBadgeCount(count > 0 ? count : undefined)
+      void currentWindow()
+        ?.setBadgeCount(count > 0 ? count : undefined)
         .catch(() => {})
     },
     requestAttention(urgent) {
-      void getCurrentWindow()
-        .requestUserAttention(urgent ? UserAttentionType.Critical : UserAttentionType.Informational)
+      void currentWindow()
+        ?.requestUserAttention(
+          urgent ? UserAttentionType.Critical : UserAttentionType.Informational,
+        )
         .catch(() => {})
     },
     focusWindow,
