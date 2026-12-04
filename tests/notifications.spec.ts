@@ -367,9 +367,10 @@ test('mentions, DMs, click-to-open, unread badges, focus suppression, and deafen
     await expect
       .poll(() => ada.page.evaluate(() => window.notifyProbe.sent.length))
       .toBe(sentBefore + 1)
-    expect(await ada.page.evaluate(() => window.notifyProbe.sent.at(-1)?.body)).toBe(
-      'Ping while deafened',
-    )
+    expect(await ada.page.evaluate(() => window.notifyProbe.sent.at(-1))).toMatchObject({
+      body: 'Ping while deafened',
+      silent: true,
+    })
     expect(await ada.page.evaluate(() => window.notifyProbe.sounds)).toBe(soundsBefore)
 
     // 7. Switching channel alerts to "All messages" alerts on plain channel chatter, and turning off Unread badge clears the title.

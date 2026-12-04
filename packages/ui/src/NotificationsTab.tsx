@@ -114,7 +114,7 @@ export function NotificationsTab({ host = defaultNotificationHost }: { host?: No
         title: 'Huddle',
         body: 'Notifications are working on this device.',
         tag: 'huddle:test',
-        silent: settings.sounds,
+        silent: true,
       })
       if (shown) {
         setStatus(

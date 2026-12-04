@@ -19,17 +19,18 @@ function idForTag(tag: string): number {
 
 export function createDesktopNotificationHost(): NotificationHost {
   let denied = false
-  const actions = new Map<number, () => void>()
+  let nextToken = 0
+  const active = new Map<number, { token: number; onClick?: () => void }>()
   let listening: Promise<void> | null = null
 
   function ensureActionListener() {
     if (listening) return listening
     listening = onAction((event) => {
       const id = event.notification?.id
-      const act = id !== undefined ? actions.get(id) : undefined
-      if (id !== undefined) actions.delete(id)
+      const entry = id !== undefined ? active.get(id) : undefined
+      if (id !== undefined) active.delete(id)
       void focusWindow()
-      act?.()
+      entry?.onClick?.()
     })
       .then(() => undefined)
       .catch(() => {
@@ -87,8 +88,8 @@ export function createDesktopNotificationHost(): NotificationHost {
         if (!(await isPermissionGranted())) return null
         await ensureActionListener()
         const id = idForTag(alert.tag)
-        if (alert.onClick) actions.set(id, alert.onClick)
-        else actions.delete(id)
+        const token = ++nextToken
+        active.set(id, { token, onClick: alert.onClick })
         sendNotification({
           id,
           title: alert.title,
@@ -99,7 +100,8 @@ export function createDesktopNotificationHost(): NotificationHost {
         })
         return {
           close: () => {
-            actions.delete(id)
+            if (active.get(id)?.token !== token) return
+            active.delete(id)
             void removeActive([{ id }]).catch(() => {})
           },
         }

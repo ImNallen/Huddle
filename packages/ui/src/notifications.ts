@@ -189,11 +189,13 @@ export function useNotifications({
 
   const lastSoundAt = useRef(0)
   const activeAlerts = useRef(new Map<string, ActiveNotification>())
+  const alertGeneration = useRef(new Map<string, number>())
   const notifiedCall = useRef<CallId | null>(null)
   const callAlert = useRef<ActiveNotification | null>(null)
   const ringtone = useRef<{ stop: () => void } | null>(null)
 
   const closeTag = useCallback((tag: string) => {
+    alertGeneration.current.set(tag, (alertGeneration.current.get(tag) ?? 0) + 1)
     const existing = activeAlerts.current.get(tag)
     if (!existing) return
     activeAlerts.current.delete(tag)
@@ -245,7 +247,7 @@ export function useNotifications({
           void hostRef.current
             .notify({
               ...payload,
-              silent: settings.sounds && !deafened,
+              silent: true,
               onClick: () => {
                 void hostRef.current.focusWindow?.()
                 onOpenCallRef.current(incomingCall)
@@ -333,11 +335,13 @@ export function useNotifications({
       void hostRef.current.requestAttention?.(false)
       for (const [tag, alert] of desktopByTag) {
         const formatted = formatAlert(alert)
+        closeTag(tag)
+        const generation = alertGeneration.current.get(tag) ?? 0
         void hostRef.current
           .notify({
             ...formatted,
-            // Avoid double OS ding when Huddle already plays its own chime.
-            silent: current.sounds && !deafenedNow,
+            // Huddle handles audio via synthesized chimes and must stay silent when muted or deafened.
+            silent: true,
             onClick: () => {
               void hostRef.current.focusWindow?.()
               onOpenAlertRef.current(alert)
@@ -345,7 +349,10 @@ export function useNotifications({
           })
           .then((handle) => {
             if (!handle) return
-            activeAlerts.current.get(tag)?.close()
+            if (alertGeneration.current.get(tag) !== generation) {
+              handle.close()
+              return
+            }
             activeAlerts.current.set(tag, handle)
           })
       }
