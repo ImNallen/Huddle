@@ -56,6 +56,7 @@ import {
   type Queued,
 } from './chat'
 import { readOutbox, writeOutbox } from './outbox'
+import { previewText, type IncomingAlert } from './notificationSettings'
 export { threadKey, type Thread, type ThreadMessage, type Pending } from './chat'
 const inChannel = (message: Message) =>
   threadMessage(message, { kind: 'channel', id: message.channelId })
@@ -186,6 +187,7 @@ export function useServer(
   selected: Thread | null,
   coveredOutside: boolean,
   onAccessChanged: () => void,
+  onAlerts?: (alerts: IncomingAlert[]) => void,
 ) {
   // A sheet the conversation opens over itself, such as message actions, covers it too.
   const [sheet, setSheet] = useState(false)
@@ -256,6 +258,8 @@ export function useServer(
   openRef.current = openKey
   const coveredRef = useRef(covered)
   coveredRef.current = covered
+  const onAlertsRef = useRef(onAlerts)
+  onAlertsRef.current = onAlerts
   const reads = useRef<Promise<unknown>>(Promise.resolve())
   const marked = useRef(new Map<string, string>())
   const historyBefore = useRef(new Map<string, string>())
@@ -464,6 +468,7 @@ export function useServer(
                 afterMissedCall = page.missedCalls.at(-1)?.revision
               }
               let heard = false
+              const alerts: IncomingAlert[] = []
               for (const event of page.events) {
                 if (BigInt(event.cursor) <= BigInt(cursor.current)) continue
                 switch (event.kind) {
@@ -483,8 +488,8 @@ export function useServer(
                   case 'group.message.created':
                   case 'group.message.reactions.changed':
                   case 'group.message.edited': {
-                    const thread = groupsRef.current.authority.get(event.message.groupId)?.current
-                      ?.thread
+                    const entry = groupsRef.current.authority.get(event.message.groupId)?.current
+                    const thread = entry?.thread
                     if (thread)
                       updateGroups((state) =>
                         groupMessage(
@@ -501,7 +506,18 @@ export function useServer(
                           event.kind === 'group.message.created',
                         ),
                       )
-                    if (event.kind === 'group.message.created') heard = true
+                    if (event.kind === 'group.message.created') {
+                      heard = true
+                      if (entry && event.message.authorId !== userId)
+                        alerts.push({
+                          kind: 'group',
+                          thread: entry.thread,
+                          groupName: entry.group.name,
+                          authorName: event.message.authorName,
+                          preview: previewText(event.message),
+                          cursor: event.cursor,
+                        })
+                    }
                     break
                   }
                   case 'room.created':
@@ -561,6 +577,31 @@ export function useServer(
                       break
                     }
                     heard = true
+                    if (event.kind === 'message.created') {
+                      const snap = snapshotRef.current
+                      const ch = snap?.channels.find((item) => item.id === event.message.channelId)
+                      const rm = ch ? snap?.rooms.find((item) => item.id === ch.roomId) : undefined
+                      if (ch)
+                        alerts.push({
+                          kind: 'channel',
+                          channelId: ch.id,
+                          roomId: ch.roomId,
+                          channelName: ch.name,
+                          roomName: rm?.name ?? '',
+                          authorName: event.message.authorName,
+                          preview: previewText(event.message),
+                          mentioned,
+                          cursor: event.cursor,
+                        })
+                    } else if (event.kind === 'direct.message.created') {
+                      alerts.push({
+                        kind: 'direct',
+                        conversationId: event.message.conversationId,
+                        authorName: event.message.authorName,
+                        preview: previewText(event.message),
+                        cursor: event.cursor,
+                      })
+                    }
                     const key = threadKey(message.thread)
                     if (key !== openRef.current || coveredRef.current || !isVisible())
                       setUnread((current) => {
@@ -581,6 +622,7 @@ export function useServer(
               if (page.voice) showPresence(page.voice)
               const last = page.events.at(-1)
               if (last && BigInt(last.cursor) > BigInt(cursor.current)) cursor.current = last.cursor
+              if (alerts.length) onAlertsRef.current?.(alerts)
               if (heard) setChanges((value) => value + 1)
               setConnection('Connected')
             } catch {

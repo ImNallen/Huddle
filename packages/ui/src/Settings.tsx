@@ -14,11 +14,14 @@ import { Avatar, ProfileEditor } from './Avatar'
 import { AppearanceTab } from './appearance/Appearance'
 import { useAppearance, type Mode } from './appearance/store'
 import { HUDDLE_ID } from './appearance/builtins'
+import { NotificationsTab } from './NotificationsTab'
+import type { NotificationHost } from './notifications'
+import { notificationsSummaryLabel, useNotificationSettings } from './notificationSettings'
 import { VoiceTab } from './VoiceTab'
 import type { Connection } from './connection'
 import { errorText } from './transport'
 
-const tabKeys = ['profile', 'appearance', 'voice', 'connection'] as const
+const tabKeys = ['profile', 'appearance', 'notifications', 'voice', 'connection'] as const
 const tabs = {
   profile: {
     title: 'Profile',
@@ -27,6 +30,10 @@ const tabs = {
   appearance: {
     title: 'Appearance',
     description: 'How Huddle looks on this device.',
+  },
+  notifications: {
+    title: 'Notifications',
+    description: 'When and how Huddle alerts you on this device.',
   },
   voice: {
     title: 'Voice',
@@ -45,6 +52,7 @@ export function Settings({
   serverName,
   role,
   user,
+  notifications,
   accept,
   close,
 }: {
@@ -52,10 +60,12 @@ export function Settings({
   serverName: string
   role?: MemberRole
   user: PublicUser
+  notifications?: NotificationHost
   accept: (stage: AccessStage) => void
   close: () => void
 }) {
   const { mode, selected, scheme } = useAppearance()
+  const notifySettings = useNotificationSettings()
   const [account, setAccount] = useState<z.infer<typeof Account> | null>(null)
   // null is the list of tabs, which only a window narrower than 640px shows.
   const [opened, setOpened] = useState<Tab | null>(null)
@@ -106,6 +116,7 @@ export function Settings({
   }
   const values: Partial<Record<Tab, string>> = {
     appearance: modeLabels[mode],
+    notifications: notificationsSummaryLabel(notifySettings),
     connection: account ? 'Online' : error ? 'Offline' : undefined,
   }
   return (
@@ -207,6 +218,8 @@ export function Settings({
             </p>
             {tab === 'appearance' ? (
               <AppearanceTab />
+            ) : tab === 'notifications' ? (
+              <NotificationsTab host={notifications} />
             ) : tab === 'voice' ? (
               <VoiceTab />
             ) : !account ? (

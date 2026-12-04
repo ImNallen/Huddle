@@ -24,6 +24,8 @@ import { ChannelConversation, DirectConversation } from './Conversation'
 import { EmptyRoom } from './RoomViews'
 import { CallPill, VoiceChannel, type VoiceAvailability } from './Voice'
 import { DirectCallNotice, useDirectCalling } from './DirectCall'
+import { useNotifications, type NotificationHost } from './notifications'
+import type { IncomingAlert } from './notificationSettings'
 import { useVoiceCall } from './voiceCall'
 import {
   ChannelDialog,
@@ -97,8 +99,10 @@ export function ServerView({
   covered,
   voiceAvailable,
   directCallsAvailable,
+  notifications,
   onAccessChanged,
   onSettings,
+  onCloseSettings,
   onServer,
   onServerName,
 }: {
@@ -107,8 +111,10 @@ export function ServerView({
   covered: boolean
   voiceAvailable: boolean
   directCallsAvailable: boolean
+  notifications?: NotificationHost
   onAccessChanged: () => void
   onSettings: (serverName?: string, role?: MemberRole) => void
+  onCloseSettings?: () => void
   onServer?: () => void
   onServerName?: (name: string) => void
 }) {
@@ -124,13 +130,16 @@ export function ServerView({
   const narrow = useSyncExternalStore(watchNarrow, isNarrow, () => false)
   // A narrow room shows its channel list in front of the selected channel.
   const listInFront = narrow && requestedView.kind === 'room' && requestedView.list
+  const alertHandler = useRef<((alerts: IncomingAlert[]) => void) | null>(null)
+  const isCovered = covered || dialog.kind !== 'none' || listInFront
 
   const sync = useServer(
     client,
     me.user.id,
     threadOf(requestedView),
-    covered || dialog.kind !== 'none' || listInFront,
+    isCovered,
     onAccessChanged,
+    (batch) => alertHandler.current?.(batch),
   )
   const calling = useDirectCalling(client, me.user.id, sync, voice)
   const showSettings = () =>
@@ -241,6 +250,48 @@ export function ServerView({
   const room = view.kind === 'room' ? rooms.find((room) => room.id === view.roomId) : undefined
   const channel =
     view.kind === 'room' ? channels.find((channel) => channel.id === view.channelId) : undefined
+  const openNotificationTag =
+    view.kind === 'direct'
+      ? `direct:${view.conversationId}`
+      : view.kind === 'group'
+        ? threadKey(view.thread)
+        : view.kind === 'room' && channel?.kind === 'text'
+          ? `channel:${channel.id}`
+          : null
+  const notify = useNotifications({
+    host: notifications,
+    userId: me.user.id,
+    serverName: serverName ?? 'Huddle',
+    openKey: openNotificationTag,
+    covered: isCovered,
+    deafened: voice.audio.kind === 'deafened',
+    unread: sync.unread,
+    directCall: calling.call,
+    onOpenAlert: (alert) => {
+      onCloseSettings?.()
+      setDialog({ kind: 'none' })
+      if (alert.kind === 'channel') openChannel({ id: alert.channelId, roomId: alert.roomId })
+      else if (alert.kind === 'direct')
+        open({ kind: 'direct', conversationId: alert.conversationId })
+      else open({ kind: 'group', thread: alert.thread })
+    },
+    onOpenCall: (call) => {
+      onCloseSettings?.()
+      setDialog({ kind: 'none' })
+      if (!sync.directs.some(({ id }) => id === call.conversationId))
+        sync.include({
+          kind: 'direct.opened',
+          conversation: {
+            id: call.conversationId,
+            peerId: call.callerId === me.user.id ? call.calleeId : call.callerId,
+            latest: null,
+            unread: 0,
+          },
+        })
+      open({ kind: 'direct', conversationId: call.conversationId })
+    },
+  })
+  alertHandler.current = notify.handleAlerts
   if (snapshot && view.kind === 'room') {
     if (!room) leave({ kind: 'home' }, view.roomId)
     else if (view.channelId && !channel)

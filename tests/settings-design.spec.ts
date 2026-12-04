@@ -102,8 +102,24 @@ test('Settings matches both themes, uses actual mascot shapes and preserves prof
   await dialog.getByRole('radio', { name: 'System', exact: true }).check()
   await expect(
     dialog.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('button'),
-  ).toHaveText(['Profile', 'Appearance', 'Voice', 'Connection'])
+  ).toHaveText(['Profile', 'Appearance', 'Notifications', 'Voice', 'Connection'])
   await dialog.getByRole('button', { name: 'Appearance', exact: true }).focus()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Notifications', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Notifications', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(dialog.locator('.settings-bar h1')).toHaveText('Notifications')
+  await expect(
+    dialog.getByText('When and how Huddle alerts you on this device.', { exact: true }),
+  ).toBeVisible()
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await capture(page, `settings-notifications-${colorScheme}`)
+  }
+  await dialog.getByRole('button', { name: 'Notifications', exact: true }).focus()
   await page.keyboard.press('Tab')
   await expect(dialog.getByRole('button', { name: 'Voice', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')

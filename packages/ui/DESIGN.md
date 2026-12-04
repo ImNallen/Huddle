@@ -594,6 +594,10 @@ Settings' Appearance tab sits between Profile and Connection and renders outside
 - **Edit theme:** The create panel, opened from the pencil on a custom theme's card. Built-in themes have no pencil. The Appearance switch moves between the theme's sides and keeps both drafts, and a side the theme lacks is added only if it is saved or changed. Saving selects the edited side and never moves the mode, so an off-screen edit reports where it shows.
 - **Add a theme:** A wider dialog (620px) that opens on Search community themes, with Popular shortcuts, a Sort menu that starts on Most relevant, and a two-column grid of result cards that scrolls on its own past 340px. Results list only extensions with a color theme. Install adds every variant at once, pairs a family's one light and one dark into one card, and closes the dialog, and the Appearance status offers Undo until the next change. Below a divider sit a dashed file row and a Theme JSON text area. A file dropped anywhere in the window is read while it is open. It reads T3 Code and VS Code theme files, including JSONC, and refuses the whole file if a color it would read is not a literal, naming the role.
 
+### Notifications
+
+Settings' Notifications tab sits between Appearance and Voice and keeps every choice on the device. It shares the Voice tab's card layout (`18px` radius on `panel`, `24px` padding) with an inline permission banner when desktop permission is undecided, denied, or unsupported, accessible switch toggles, a **Send test alert** action, and a **Channel messages** radio group (**Mentions only**, **All messages**, **Nothing**).
+
 ### Access Screens
 
 Setup, join, and the screens that explain a missing identity share one frame: the Access Field gradient, a logo and lowercase "huddle" wordmark in a 72px header, and a centered 480px Access Card. A server card at the top of the access card identifies the destination with a tile, name, and monospace host.

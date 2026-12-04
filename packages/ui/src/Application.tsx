@@ -4,6 +4,7 @@ import type { AccessStage, MemberRole, ServerInfo } from '@huddle/contracts'
 import { Access } from './Access'
 import { ServerView } from './ServerView'
 import { Settings } from './Settings'
+import type { NotificationHost } from './notifications'
 import { OnboardingProfile } from './OnboardingProfile'
 import { WifiOff } from 'lucide-react'
 import { Frame, Alert, Heading, ServerCard, Spinner, hostOf } from './primitives'
@@ -23,11 +24,13 @@ type State =
 export function Application({
   client,
   serverName,
+  notifications,
   onServer,
   onServerName,
 }: {
   client: Connection
   serverName?: string
+  notifications?: NotificationHost
   onServer?: () => void
   onServerName?: (name: string) => void
 }) {
@@ -144,6 +147,7 @@ export function Application({
       serverName={state.info.name}
       voiceAvailable={state.info.voice}
       directCallsAvailable={state.info.directCalls}
+      notifications={notifications}
       accept={accept}
       onAccessChanged={onAccessChanged}
       onServer={onServer}
@@ -157,6 +161,7 @@ function ReadyView({
   serverName,
   voiceAvailable,
   directCallsAvailable,
+  notifications,
   accept,
   onAccessChanged,
   onServer,
@@ -167,6 +172,7 @@ function ReadyView({
   serverName: string
   voiceAvailable: boolean
   directCallsAvailable: boolean
+  notifications?: NotificationHost
   accept: (stage: AccessStage) => void
   onAccessChanged: () => void
   onServer?: () => void
@@ -181,10 +187,12 @@ function ReadyView({
         covered={settings !== null}
         voiceAvailable={voiceAvailable}
         directCallsAvailable={directCallsAvailable}
+        notifications={notifications}
         onAccessChanged={onAccessChanged}
         onServer={onServer}
         onServerName={onServerName}
         onSettings={(name, role?: MemberRole) => setSettings({ name: name ?? serverName, role })}
+        onCloseSettings={() => setSettings(null)}
       />
       {settings !== null && (
         <Settings
@@ -192,6 +200,7 @@ function ReadyView({
           serverName={settings.name}
           role={settings.role}
           user={stage.user}
+          notifications={notifications}
           accept={accept}
           close={() => setSettings(null)}
         />
