@@ -145,6 +145,14 @@ Signalling reaches LiveKit through Serve on HTTPS port 8443, not under Huddle's 
 
 Validate configuration and incoming network data at boundaries. Use parameterized SQL. Keep framework wiring thin. Avoid repository, service, and controller layers that only forward arguments.
 
+## Notifications
+
+Desktop notifications, chimes, ringtones, and unread window/dock badges are per device. Preferences live in local storage under `huddle.notifications.v1` with no server route or migration, and another open window follows through `storage`. Each setting validates independently with Zod so one corrupt field falls back without dropping the rest.
+
+`useServer` collects live committed message alerts (`message.created`, `direct.message.created`, `group.message.created` from other authors) per WebSocket batch, so initial snapshots, history loads, edits, reactions, and own messages never notify. `useNotifications` coalesces bursts per thread tag, throttles sounds, suppresses alerts while the user is focused on that thread, silences sounds and ringtones while deafened, and keeps `document.title` and the OS app/dock badge synced to unread counts and active ringing calls. Synthesized tones play through detached `<audio>` elements honoring Voice output device and volume.
+
+The browser uses the Web `Notification` API and `navigator.setAppBadge` / `clearAppBadge`. The desktop app passes a Tauri `NotificationHost` backed by `tauri-plugin-notification` (native OS notifications and tap-to-focus routing) and Tauri window APIs (`setBadgeCount`, `requestUserAttention`, `unminimize`, `setFocus`). Permission is only requested when the user acts in Settings → Notifications.
+
 ## Authentication
 
 The Tailscale headers on each request are the only credential. Serve deletes any client copy of its identity headers and sets its own. The server stores no session, cookie, or token. Its only secrets are the database's and LiveKit's, and a voice token grants a LiveKit room, never access to Huddle. A session minted from ambient identity would have exactly the authority of that identity and would outlive it, so it would add state and a revocation gap and little else.
@@ -175,7 +183,7 @@ Identity can change under a running page, through fast user switching or a login
 
 A removed account is a fourth kind of visitor. `identify` joins `member` and `blocked_account` in its one query and answers `removed` when a block exists, even if a member row somehow remains, so the block fails closed. `requireAccess` refuses anything but a member, so every route answers 401 and each socket closes with 1008 on its next batch, with no new call site. `GET /api/access` reports the `removed` stage with the person's own login. `account.setup` and `account.join` return that stage before the join limit, so a removed person spends nothing. `joinAccount` takes the server row lock, which `removeMember` also takes, and inserts a member row only for an account with no block. Without the lock, a join that read "not blocked" before a removal committed could still succeed. `joinAccount` also compares the join code after taking the lock, and `resetInvite` replaces the code under the same lock, so a join checked against the old code cannot commit after a reset. The client shows the removed screen for that stage. A removed browser no longer holds the join code, because the client cleared it once the account was ready, but the block is still needed, because the invite link sits in chat history.
 
-There is no sign-out, and no way to rotate the join code yet. See [accounts](accounts.md).
+There is no sign-out. Admins can reset the join code from **Share invite**. See [accounts](accounts.md).
 
 ## Realtime contract
 

@@ -524,6 +524,7 @@ test('Settings opens as a list of pages and keeps the draft', async ({ page }) =
     'Settings opens on its list',
   ).toBeVisible()
   await expect(rows.getByRole('button', { name: /^Appearance/ })).toContainText('System')
+  await expect(rows.getByRole('button', { name: /^Notifications/ })).toContainText('On')
   await expect(rows.getByRole('button', { name: 'Voice', exact: true })).toBeVisible()
   await expect(rows.getByRole('button', { name: /^Connection/ })).toContainText('Online')
   await expect(settings).toContainText('Admin of Our place')

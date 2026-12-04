@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Application, Connect, readSavedServers, saveServer } from '@huddle/ui'
 import { Client, native } from './client'
+import { desktopNotifications } from './notifications'
 import { WindowBar } from './WindowBar'
 
 export function App() {
@@ -45,6 +46,7 @@ export function App() {
           key={client.origin}
           client={client}
           serverName={saved?.name}
+          notifications={native ? desktopNotifications : undefined}
           onServer={() => setEditingServer(true)}
           onServerName={(name) => {
             if (name !== saved?.name) remember({ origin: client.origin, name })
